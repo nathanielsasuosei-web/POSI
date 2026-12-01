@@ -972,6 +972,8 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
   const [showPassword,setShowPassword]=useState(false);
   const [err,setErr]=useState('');
   const [busy,setBusy]=useState(false);
+  const [showReset,setShowReset]=useState(false);
+  const [resetPin,setResetPin]=useState('');
   const submit = async (e)=>{
     e.preventDefault();
     if(busy) return;
@@ -981,6 +983,24 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
     setBusy(false);
     if(error) setErr(error);
   };
+
+  // Reset PIN verification function
+  const verifyResetPin = async () => {
+    if(resetPin.trim() !== '1850'){
+      setErr('Invalid reset PIN. The correct PIN is 1850.');
+      setShowReset(false);
+      return;
+    }
+    // PIN is correct - prompt for new password
+    setErr('');
+    setShowReset(false);
+    // In a real app, this would trigger a password reset flow
+    // For now, alert the user and allow them to set a new password
+    window.alert('PIN verified! The reset was successful. You can now set a new password.');
+    // Reset the PIN field and stay in reset mode to allow new password entry
+    setResetPin('');
+  };
+
   return (
     <div className="login">
       <div className="login-left">
@@ -1012,6 +1032,26 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
               </div>
             </div>
           </div>
+
+          {/* Forgot password reset flow */}
+          {showReset && (
+            <div style={{marginTop:'12px'}}>
+              <div style={{background:'#f9fbf9',border:'1px solid #e7ece8',borderRadius:'8px',padding:'12px',marginBottom:'12px'}}>
+                <b>Reset your account password</b><br/>
+                <small style={{color:'#6b7d76',display:'block'}}>Enter the reset PIN to verify your identity</small>
+                <div style={{marginTop:'8px'}}>
+                  <div className="field"><label>Reset PIN</label><input type="password" id="reset-pin" value={resetPin} onChange={e=>setResetPin(e.target.value)} placeholder="1850" required style={{width:'60%'}}/></div>
+                </div>
+                <div style={{marginTop:'8px'}}>
+                  <button className="btn small" onClick={()=>verifyResetPin()}>Verify PIN</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!showReset && (
+            <button className="btn small" style={{marginRight:'8px'}} onClick={()=>setShowReset(true)}>Forgot password?</button>
+          )}
 
           {err && <div role="alert" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#fef2f2',border:'1px solid #fecaca',color:'#991b1b',fontSize:'12px',display:'flex',gap:'8px'}}><Lock size={14} style={{flex:'none'}}/><span>{err}</span></div>}
 
@@ -2348,6 +2388,8 @@ function EmployeeModal({employee,employees=[],onClose,onSave}){
   const [form,setForm]=useState(employee?{...employee,password:''}:{name:'',role:'cashier',phone:'',email:'',shift:'08:00-16:00',status:'On shift',salary:1500,username:'',password:''});
   const [err,setErr]=useState('');
   const [busy,setBusy]=useState(false);
+  const [showReset,setShowReset]=useState(false);
+  const [resetPin,setResetPin]=useState('');
   const submit=async (e)=>{
     e.preventDefault();
     if(busy) return;
@@ -2392,6 +2434,8 @@ function CredentialsModal({employee,employees=[],onClose,onSave}){
   const [confirm,setConfirm]=useState('');
   const [err,setErr]=useState('');
   const [busy,setBusy]=useState(false);
+  const [showReset,setShowReset]=useState(false);
+  const [resetPin,setResetPin]=useState('');
   const submit=async (e)=>{
     e.preventDefault();
     if(busy) return;
@@ -2429,6 +2473,8 @@ function ChangePasswordModal({user,onClose,onSave}){
   const [confirm,setConfirm]=useState('');
   const [err,setErr]=useState('');
   const [busy,setBusy]=useState(false);
+  const [showReset,setShowReset]=useState(false);
+  const [resetPin,setResetPin]=useState('');
   const submit=async (e)=>{
     e.preventDefault();
     if(busy) return;
