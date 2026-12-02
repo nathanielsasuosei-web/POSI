@@ -143,6 +143,8 @@ const paymentMethods = [
 
 const walkInCustomers = [{ id:'c1', name:'Walk-in customer', phone:'', email:'', address:'', balance:0, totalSpent:0, visits:0, isWalkIn:true }];
 const SETUP_KEY = 'posi-live-v1-setup';
+// Device-level recovery PIN for resetting an account password from the sign-in screen.
+const RESET_PIN = '1850';
 
 // SHA-256 via Web Crypto, with a deterministic fallback for contexts where
 // crypto.subtle is unavailable (non-secure origins). Local-first demo hashing:
@@ -274,6 +276,19 @@ function App({offline,setup,onRestart}){
     setSelectedInvoice(null); setSelectedReceipt(null); setEditingSale(null);
     setSuccess(null); setCheckoutSaleId(null); setStaffSales(null);
     setFilterSales({search:'',payment:'All',date:'All',cashier:'All'});
+  };
+
+  // Self-service password reset from the sign-in screen. Accounts live only in
+  // this browser/computer, so the device reset PIN is the recovery secret.
+  const resetAccountWithPin = async (username,pin,newPassword)=>{
+    if(String(pin).trim() !== RESET_PIN) return 'Incorrect reset PIN.';
+    const uname = normalizeUsername(username);
+    const emp = employees.find(e=>normalizeUsername(e.username)===uname);
+    if(!emp) return 'No account with that username on this device.';
+    const passwordHash = await hashPassword(newPassword);
+    setEmployees(es=>es.map(e=>e.id===emp.id?{...e,passwordHash}:e));
+    addActivity({type:'staff',title:`Password reset for ${emp.name}`,detail:'Reset from the sign-in screen with the reset PIN'});
+    return null;
   };
 
   // Owner-only: change any employee's username and/or reset their password.
@@ -825,7 +840,7 @@ function App({offline,setup,onRestart}){
   ];
   const nav = isOwner?navOwner:navCashier;
 
-  if(!currentUser) return <LoginScreen onSignIn={signIn} shop={shop} onRestart={onRestart} />;
+  if(!currentUser) return <LoginScreen onSignIn={signIn} onResetAccount={resetAccountWithPin} shop={shop} onRestart={onRestart} />;
 
   return (
     <div className="app-shell">
@@ -966,39 +981,50 @@ function App({offline,setup,onRestart}){
 
 // Components
 
-function LoginScreen({onSignIn,shop=SHOP,onRestart}){
+function LoginScreen({onSignIn,onResetAccount,shop=SHOP,onRestart}){
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [showPassword,setShowPassword]=useState(false);
   const [err,setErr]=useState('');
+  const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [showReset,setShowReset]=useState(false);
-  const [resetPin,setResetPin]=useState('');
+  const [resetForm,setResetForm]=useState({username:'',pin:'',password:'',confirm:''});
+  const [resetErr,setResetErr]=useState('');
+  const [resetBusy,setResetBusy]=useState(false);
   const submit = async (e)=>{
     e.preventDefault();
     if(busy) return;
     if(!username.trim() || !password){ setErr('Enter your username and password.'); return }
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setNotice('');
     const error = await onSignIn(username.trim(), password);
     setBusy(false);
     if(error) setErr(error);
   };
 
-  // Reset PIN verification function
-  const verifyResetPin = async () => {
-    if(resetPin.trim() !== '1850'){
-      setErr('Invalid reset PIN. The correct PIN is 1850.');
-      setShowReset(false);
-      return;
-    }
-    // PIN is correct - prompt for new password
-    setErr('');
+  const openReset = ()=>{
+    setResetForm({username:username.trim(),pin:'',password:'',confirm:''});
+    setResetErr(''); setErr(''); setNotice('');
+    setShowReset(true);
+  };
+  const closeReset = ()=>{
+    setShowReset(false); setResetErr('');
+  };
+  const submitReset = async (e)=>{
+    e.preventDefault();
+    if(resetBusy) return;
+    const uname = normalizeUsername(resetForm.username);
+    if(!uname){ setResetErr('Enter the username for the account you want to reset.'); return }
+    if(!resetForm.pin.trim()){ setResetErr('Enter the reset PIN.'); return }
+    if(resetForm.password.length<6){ setResetErr('New password must be at least 6 characters.'); return }
+    if(resetForm.password!==resetForm.confirm){ setResetErr('New password and confirmation do not match.'); return }
+    setResetBusy(true); setResetErr('');
+    const error = await onResetAccount(uname, resetForm.pin, resetForm.password);
+    setResetBusy(false);
+    if(error){ setResetErr(error); return }
+    setUsername(uname); setPassword('');
     setShowReset(false);
-    // In a real app, this would trigger a password reset flow
-    // For now, alert the user and allow them to set a new password
-    window.alert('PIN verified! The reset was successful. You can now set a new password.');
-    // Reset the PIN field and stay in reset mode to allow new password entry
-    setResetPin('');
+    setNotice('Password reset successful. Sign in with your new password.');
   };
 
   return (
@@ -1016,50 +1042,65 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
         </div>
       </div>
       <div className="login-right">
-        <form className="login-card" onSubmit={submit}>
-          <span style={{fontSize:'10px',fontWeight:800,letterSpacing:'1px',color:'#0f766e'}}>{shop.name.toUpperCase()} · {shop.address}</span>
-          <h2 style={{margin:'8px 0 4px',fontSize:'24px',fontWeight:900}}>Sign in to POSI</h2>
-          <p style={{margin:0,color:'#6b7d76',fontSize:'13px'}}>Use the username and password the owner created for you. Accounts cannot be self-registered.</p>
+        {showReset ? (
+          <form className="login-card" onSubmit={submitReset}>
+            <span style={{fontSize:'10px',fontWeight:800,letterSpacing:'1px',color:'#0f766e'}}>{shop.name.toUpperCase()} · {shop.address}</span>
+            <h2 style={{margin:'8px 0 4px',fontSize:'24px',fontWeight:900}}>Reset your password</h2>
+            <p style={{margin:0,color:'#6b7d76',fontSize:'13px'}}>Enter the account username and the reset PIN, then choose a new password. This works only for accounts saved on this device.</p>
 
-          <div style={{display:'flex',flexDirection:'column',gap:'12px',marginTop:'20px'}}>
-            <div className="field"><label htmlFor="login-username">Username</label>
-              <input id="login-username" name="username" autoComplete="username" autoFocus placeholder="e.g. owner" value={username} onChange={e=>setUsername(e.target.value)} required/>
-            </div>
-            <div className="field"><label htmlFor="login-password">Password</label>
-              <div style={{display:'flex',gap:'6px'}}>
-                <input id="login-password" name="password" type={showPassword?'text':'password'} autoComplete="current-password" placeholder="Your password" value={password} onChange={e=>setPassword(e.target.value)} required style={{flex:1}}/>
-                <button type="button" className="btn icon" onClick={()=>setShowPassword(v=>!v)} title={showPassword?'Hide password':'Show password'} aria-label={showPassword?'Hide password':'Show password'}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button>
+            <div style={{display:'flex',flexDirection:'column',gap:'12px',marginTop:'20px'}}>
+              <div className="field"><label htmlFor="reset-username">Username</label>
+                <input id="reset-username" name="username" autoComplete="username" autoFocus placeholder="e.g. owner" value={resetForm.username} onChange={e=>setResetForm(f=>({...f,username:e.target.value}))} required/>
+              </div>
+              <div className="field"><label htmlFor="reset-pin">Reset PIN</label>
+                <input id="reset-pin" name="pin" type="password" inputMode="numeric" autoComplete="off" placeholder="Enter reset PIN" value={resetForm.pin} onChange={e=>setResetForm(f=>({...f,pin:e.target.value}))} required/>
+              </div>
+              <div className="field"><label htmlFor="reset-password">New password</label>
+                <input id="reset-password" name="new-password" type="password" autoComplete="new-password" placeholder="At least 6 characters" minLength={6} value={resetForm.password} onChange={e=>setResetForm(f=>({...f,password:e.target.value}))} required/>
+              </div>
+              <div className="field"><label htmlFor="reset-confirm">Confirm new password</label>
+                <input id="reset-confirm" name="confirm-password" type="password" autoComplete="new-password" placeholder="Repeat the new password" minLength={6} value={resetForm.confirm} onChange={e=>setResetForm(f=>({...f,confirm:e.target.value}))} required/>
               </div>
             </div>
-          </div>
 
-          {/* Forgot password reset flow */}
-          {showReset && (
-            <div style={{marginTop:'12px'}}>
-              <div style={{background:'#f9fbf9',border:'1px solid #e7ece8',borderRadius:'8px',padding:'12px',marginBottom:'12px'}}>
-                <b>Reset your account password</b><br/>
-                <small style={{color:'#6b7d76',display:'block'}}>Enter the reset PIN to verify your identity</small>
-                <div style={{marginTop:'8px'}}>
-                  <div className="field"><label>Reset PIN</label><input type="password" id="reset-pin" value={resetPin} onChange={e=>setResetPin(e.target.value)} placeholder="1850" required style={{width:'60%'}}/></div>
-                </div>
-                <div style={{marginTop:'8px'}}>
-                  <button className="btn small" onClick={()=>verifyResetPin()}>Verify PIN</button>
+            {resetErr && <div role="alert" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#fef2f2',border:'1px solid #fecaca',color:'#991b1b',fontSize:'12px',display:'flex',gap:'8px'}}><Lock size={14} style={{flex:'none'}}/><span>{resetErr}</span></div>}
+
+            <button className="btn primary" style={{width:'100%',marginTop:'16px',justifyContent:'space-between'}} disabled={resetBusy}>
+              <span>{resetBusy?'Resetting…':'Reset password'}</span><KeyRound size={18}/>
+            </button>
+            <button type="button" className="btn small" style={{marginTop:'10px'}} onClick={closeReset}>Back to sign in</button>
+          </form>
+        ) : (
+          <form className="login-card" onSubmit={submit}>
+            <span style={{fontSize:'10px',fontWeight:800,letterSpacing:'1px',color:'#0f766e'}}>{shop.name.toUpperCase()} · {shop.address}</span>
+            <h2 style={{margin:'8px 0 4px',fontSize:'24px',fontWeight:900}}>Sign in to POSI</h2>
+            <p style={{margin:0,color:'#6b7d76',fontSize:'13px'}}>Use the username and password the owner created for you. Accounts cannot be self-registered.</p>
+
+            <div style={{display:'flex',flexDirection:'column',gap:'12px',marginTop:'20px'}}>
+              <div className="field"><label htmlFor="login-username">Username</label>
+                <input id="login-username" name="username" autoComplete="username" autoFocus placeholder="e.g. owner" value={username} onChange={e=>setUsername(e.target.value)} required/>
+              </div>
+              <div className="field"><label htmlFor="login-password">Password</label>
+                <div style={{display:'flex',gap:'6px'}}>
+                  <input id="login-password" name="password" type={showPassword?'text':'password'} autoComplete="current-password" placeholder="Your password" value={password} onChange={e=>setPassword(e.target.value)} required style={{flex:1}}/>
+                  <button type="button" className="btn icon" onClick={()=>setShowPassword(v=>!v)} title={showPassword?'Hide password':'Show password'} aria-label={showPassword?'Hide password':'Show password'}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button>
                 </div>
               </div>
             </div>
-          )}
 
-          {!showReset && (
-            <button className="btn small" style={{marginRight:'8px'}} onClick={()=>setShowReset(true)}>Forgot password?</button>
-          )}
+            <div style={{display:'flex',justifyContent:'flex-end',marginTop:'4px'}}>
+              <button type="button" className="btn small" onClick={openReset}>Forgot password?</button>
+            </div>
 
-          {err && <div role="alert" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#fef2f2',border:'1px solid #fecaca',color:'#991b1b',fontSize:'12px',display:'flex',gap:'8px'}}><Lock size={14} style={{flex:'none'}}/><span>{err}</span></div>}
+            {notice && <div role="status" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#ecfdf5',border:'1px solid #a7f3d0',color:'#065f46',fontSize:'12px',display:'flex',gap:'8px'}}><CheckCircle2 size={14} style={{flex:'none'}}/><span>{notice}</span></div>}
+            {err && <div role="alert" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#fef2f2',border:'1px solid #fecaca',color:'#991b1b',fontSize:'12px',display:'flex',gap:'8px'}}><Lock size={14} style={{flex:'none'}}/><span>{err}</span></div>}
 
-          <button className="btn primary" style={{width:'100%',marginTop:'16px',justifyContent:'space-between'}} disabled={busy}>
-            <span>{busy?'Signing in…':'Sign in'}</span><ArrowRight size={18}/>
-          </button>
-          {/* "Start fresh · create my owner account" is intentionally hidden on the sign-in screen. */}
-        </form>
+            <button className="btn primary" style={{width:'100%',marginTop:'16px',justifyContent:'space-between'}} disabled={busy}>
+              <span>{busy?'Signing in…':'Sign in'}</span><ArrowRight size={18}/>
+            </button>
+            {/* "Start fresh · create my owner account" is intentionally hidden on the sign-in screen. */}
+          </form>
+        )}
       </div>
     </div>
   );
