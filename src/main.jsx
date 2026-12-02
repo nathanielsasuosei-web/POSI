@@ -342,7 +342,7 @@ function App({offline,setup,onRestart}){
   };
   const exportShopData = ()=>{
     const payload = {
-      app:'POSI',version:3,exportedAt:new Date().toISOString(),
+      app:'POSI',version:2,exportedAt:new Date().toISOString(),
       data:{products,sales,customers,employees,giftCards,messages,activities,attendance,expenses,stockMoves,maintenance,settings},
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
