@@ -1,6 +1,6 @@
 POSI for Windows: pharmacy point of sale, stock, sales, expenses, staff and reports. It works fully offline.
 
-This update hides the example reset PIN from the sign-in screen's "Forgot password" flow, so the PIN is no longer shown to staff or anyone else at the till.
+This update improves sign-in recovery. Verifying the reset PIN now sets the entered account's password to the recovery password, and a new "Forgot username & password?" option can erase all local POSI data and start the app as a brand-new store after PIN verification and confirmation.
 
 ### Which file do I download?
 
