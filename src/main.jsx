@@ -174,7 +174,7 @@ function usePersistent(key, initial){
   return [val,setVal];
 }
 
-function App({offline,setup,onRestart}){
+function App({offline,setup,onResetEverything}){
   const [products,setProducts]=usePersistent(K.products, []);
   const [sales,setSales]=usePersistent(K.sales, []);
   const [customers,setCustomers]=usePersistent(K.customers, walkInCustomers);
@@ -839,7 +839,7 @@ function App({offline,setup,onRestart}){
   ];
   const nav = isOwner?navOwner:navCashier;
 
-  if(!currentUser) return <LoginScreen onSignIn={signIn} onResetPassword={resetPasswordWithPin} shop={shop} onRestart={onRestart} />;
+  if(!currentUser) return <LoginScreen onSignIn={signIn} onResetPassword={resetPasswordWithPin} shop={shop} onResetEverything={onResetEverything} />;
 
   return (
     <div className="app-shell">
@@ -980,7 +980,7 @@ function App({offline,setup,onRestart}){
 
 // Components
 
-function LoginScreen({onSignIn,onResetPassword,shop=SHOP,onRestart}){
+function LoginScreen({onSignIn,onResetPassword,shop=SHOP,onResetEverything}){
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [showPassword,setShowPassword]=useState(false);
@@ -989,6 +989,8 @@ function LoginScreen({onSignIn,onResetPassword,shop=SHOP,onRestart}){
   const [busy,setBusy]=useState(false);
   const [showReset,setShowReset]=useState(false);
   const [resetPin,setResetPin]=useState('');
+  const [showFullReset,setShowFullReset]=useState(false);
+  const [fullResetPin,setFullResetPin]=useState('');
   const submit = async (e)=>{
     e.preventDefault();
     if(busy) return;
@@ -1015,6 +1017,21 @@ function LoginScreen({onSignIn,onResetPassword,shop=SHOP,onRestart}){
     setShowReset(false);
     setResetPin('');
     setResetMsg(`PIN verified! The password for “${uname}” is now ${RESET_PASSWORD}. Sign in with it, then change it in Staff Tracking.`);
+  };
+
+  // Full erase: for when the owner has forgotten both the username and the
+  // password. Requires the reset PIN plus a final confirmation, and returns
+  // POSI to first-time setup.
+  const verifyFullReset = () => {
+    if(fullResetPin.trim() !== RESET_PIN){
+      setErr('Invalid reset PIN. Please try again.');
+      setShowFullReset(false);
+      setFullResetPin('');
+      return;
+    }
+    if(!window.confirm('This permanently deletes every POSI account, product, sale, customer and setting on this device, and starts POSI as a brand-new store. Export a backup from Settings first if you can still sign in. This cannot be undone. Continue?')) return;
+    setErr(''); setResetMsg(''); setShowFullReset(false); setFullResetPin('');
+    onResetEverything?.();
   };
 
   return (
@@ -1065,8 +1082,27 @@ function LoginScreen({onSignIn,onResetPassword,shop=SHOP,onRestart}){
             </div>
           )}
 
-          {!showReset && (
-            <button type="button" className="btn small" style={{marginRight:'8px'}} onClick={()=>{setShowReset(true);setResetMsg('')}}>Forgot password?</button>
+          {showFullReset && (
+            <div style={{marginTop:'12px'}}>
+              <div style={{background:'#fff7f7',border:'1px solid #fecaca',borderRadius:'8px',padding:'12px',marginBottom:'12px'}}>
+                <b style={{color:'#991b1b'}}>Reset POSI completely</b><br/>
+                <small style={{color:'#6b7d76',display:'block',marginTop:'2px'}}>Use this only if you have forgotten <b>both</b> your username and password. This erases <b>all</b> accounts, products, sales, customers, messages, expenses, settings and the store setup on this {desktopApp?'computer':'browser'}, then starts POSI as a brand-new store.</small>
+                <div style={{marginTop:'8px'}}>
+                  <div className="field"><label htmlFor="full-reset-pin">Reset PIN</label><input type="password" id="full-reset-pin" value={fullResetPin} onChange={e=>setFullResetPin(e.target.value)} placeholder="Enter reset PIN" required style={{width:'60%'}}/></div>
+                </div>
+                <div style={{marginTop:'8px',display:'flex',gap:'6px'}}>
+                  <button type="button" className="btn small" style={{background:'#b91c1c',color:'#fff',borderColor:'#b91c1c'}} onClick={verifyFullReset}><Trash2 size={14}/> Erase everything &amp; start new</button>
+                  <button type="button" className="btn small" onClick={()=>{setShowFullReset(false);setFullResetPin('')}}>Cancel</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!showReset && !showFullReset && (
+            <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
+              <button type="button" className="btn small" style={{marginRight:'8px'}} onClick={()=>{setShowReset(true);setResetMsg('');setErr('')}}>Forgot password?</button>
+              <button type="button" className="btn small" style={{color:'#991b1b',borderColor:'#fecaca'}} onClick={()=>{setShowFullReset(true);setErr('');setResetMsg('')}}>Forgot username &amp; password?</button>
+            </div>
           )}
 
           {resetMsg && <div role="status" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#ecfdf5',border:'1px solid #a7f3d0',color:'#065f46',fontSize:'12px',display:'flex',gap:'8px'}}><CheckCircle2 size={14} style={{flex:'none'}}/><span>{resetMsg}</span></div>}
@@ -2918,18 +2954,24 @@ function Root(){
   const [setup,setSetup] = useState(()=>{
     try{ return JSON.parse(localStorage.getItem(SETUP_KEY)) || null }catch{ return null }
   });
-  const restart = ()=>{
-    if(!window.confirm('Start a completely new store? This permanently deletes '+(desktopApp?'this computer’s':'this browser’s')+' current shop accounts, inventory, sales and other shop records. Export a backup in Settings first if needed. This cannot be undone.')) return;
-    try{
-      // Remove the setup marker last; keep unrelated browser and legacy demo data untouched.
-      Object.values(K).forEach(key=>localStorage.removeItem(key));
-      localStorage.removeItem('posi-live-v1-assistant');
-      sessionStorage.removeItem('posi-live-user-id');
-      localStorage.removeItem(SETUP_KEY);
-      setSetup(null);
-    }catch{ window.alert('Could not reset browser storage. Please allow storage access and try again.'); }
+  // Remove every POSI key this build owns, then the setup marker. Leaving
+  // the marker until last means a crash mid-reset can still be recovered by
+  // running reset again.
+  const clearPosiStorage = ()=>{
+    const keys = Object.keys(localStorage).filter(key=>key.startsWith('posi-live-v1-'));
+    keys.filter(key=>key!==SETUP_KEY).forEach(key=>localStorage.removeItem(key));
+    sessionStorage.removeItem('posi-live-user-id');
+    sessionStorage.removeItem('pos-role');
+    sessionStorage.removeItem('pos-cashier');
+    localStorage.removeItem(SETUP_KEY);
   };
-  return <>{setup ? <App offline={offline} setup={setup} onRestart={restart}/> : <SetupScreen onComplete={setSetup}/>}<OfflineBanner {...offline}/></>;
+  const resetEverything = ()=>{
+    try{
+      clearPosiStorage();
+      setSetup(null);
+    }catch{ window.alert('Could not reset '+(desktopApp?'this computer':'browser storage')+'. Please allow storage access and try again.'); }
+  };
+  return <>{setup ? <App offline={offline} setup={setup} onResetEverything={resetEverything}/> : <SetupScreen onComplete={setSetup}/>}<OfflineBanner {...offline}/></>;
 }
 
 createRoot(document.getElementById('root')).render(<Root/>);
