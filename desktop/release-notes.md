@@ -1,6 +1,6 @@
 POSI for Windows: pharmacy point of sale, stock, sales, expenses, staff and reports. It works fully offline.
 
-This update includes the latest change restricting sales history to owner accounts.
+This update hides the example reset PIN from the sign-in screen's "Forgot password" flow, so the PIN is no longer shown to staff or anyone else at the till.
 
 ### Which file do I download?
 
