@@ -987,7 +987,7 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
   // Reset PIN verification function
   const verifyResetPin = async () => {
     if(resetPin.trim() !== '1850'){
-      setErr('Invalid reset PIN. The correct PIN is 1850.');
+      setErr('Invalid reset PIN. Please try again.');
       setShowReset(false);
       return;
     }
@@ -1040,7 +1040,7 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
                 <b>Reset your account password</b><br/>
                 <small style={{color:'#6b7d76',display:'block'}}>Enter the reset PIN to verify your identity</small>
                 <div style={{marginTop:'8px'}}>
-                  <div className="field"><label>Reset PIN</label><input type="password" id="reset-pin" value={resetPin} onChange={e=>setResetPin(e.target.value)} placeholder="1850" required style={{width:'60%'}}/></div>
+                  <div className="field"><label>Reset PIN</label><input type="password" id="reset-pin" value={resetPin} onChange={e=>setResetPin(e.target.value)} placeholder="Enter reset PIN" required style={{width:'60%'}}/></div>
                 </div>
                 <div style={{marginTop:'8px'}}>
                   <button className="btn small" onClick={()=>verifyResetPin()}>Verify PIN</button>
