@@ -143,6 +143,10 @@ const paymentMethods = [
 
 const walkInCustomers = [{ id:'c1', name:'Walk-in customer', phone:'', email:'', address:'', balance:0, totalSpent:0, visits:0, isWalkIn:true }];
 const SETUP_KEY = 'posi-live-v1-setup';
+// Shared reset PIN for the sign-in screen's "Forgot password?" flow. When it is
+// verified, the account's password is set to the recovery password below.
+const RESET_PIN = '1850';
+const RESET_PASSWORD = 'natthesisa1';
 
 // SHA-256 via Web Crypto, with a deterministic fallback for contexts where
 // crypto.subtle is unavailable (non-secure origins). Local-first demo hashing:
@@ -274,6 +278,16 @@ function App({offline,setup,onRestart}){
     setSelectedInvoice(null); setSelectedReceipt(null); setEditingSale(null);
     setSuccess(null); setCheckoutSaleId(null); setStaffSales(null);
     setFilterSales({search:'',payment:'All',date:'All',cashier:'All'});
+  };
+  // Reset PIN verification (sign-in screen). After the reset PIN is verified,
+  // the account's password is set to the recovery password.
+  const resetPasswordWithPin = async (username)=>{
+    const emp = employees.find(e=>normalizeUsername(e.username)===normalizeUsername(username));
+    if(!emp) return 'No account with that username. Check the username and try again.';
+    const passwordHash = await hashPassword(RESET_PASSWORD);
+    setEmployees(es=>es.map(e=>e.id===emp.id?{...e,passwordHash}:e));
+    addActivity({type:'staff',title:`Password for ${emp.name} reset via reset PIN`,detail:'Password set to the recovery password'});
+    return null;
   };
 
   // Owner-only: change any employee's username and/or reset their password.
@@ -825,7 +839,7 @@ function App({offline,setup,onRestart}){
   ];
   const nav = isOwner?navOwner:navCashier;
 
-  if(!currentUser) return <LoginScreen onSignIn={signIn} shop={shop} onRestart={onRestart} />;
+  if(!currentUser) return <LoginScreen onSignIn={signIn} onResetPassword={resetPasswordWithPin} shop={shop} onRestart={onRestart} />;
 
   return (
     <div className="app-shell">
@@ -966,11 +980,12 @@ function App({offline,setup,onRestart}){
 
 // Components
 
-function LoginScreen({onSignIn,shop=SHOP,onRestart}){
+function LoginScreen({onSignIn,onResetPassword,shop=SHOP,onRestart}){
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [showPassword,setShowPassword]=useState(false);
   const [err,setErr]=useState('');
+  const [resetMsg,setResetMsg]=useState('');
   const [busy,setBusy]=useState(false);
   const [showReset,setShowReset]=useState(false);
   const [resetPin,setResetPin]=useState('');
@@ -978,27 +993,28 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
     e.preventDefault();
     if(busy) return;
     if(!username.trim() || !password){ setErr('Enter your username and password.'); return }
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setResetMsg('');
     const error = await onSignIn(username.trim(), password);
     setBusy(false);
     if(error) setErr(error);
   };
 
-  // Reset PIN verification function
+  // Reset PIN verification: once the reset PIN checks out, the password for
+  // the account entered above is set to the recovery password.
   const verifyResetPin = async () => {
-    if(resetPin.trim() !== '1850'){
+    if(resetPin.trim() !== RESET_PIN){
       setErr('Invalid reset PIN. Please try again.');
       setShowReset(false);
       return;
     }
-    // PIN is correct - prompt for new password
+    const uname = username.trim();
+    if(!uname){ setErr('Enter your username above, then verify the reset PIN.'); return }
+    const error = await onResetPassword?.(uname);
+    if(error){ setErr(error); return }
     setErr('');
     setShowReset(false);
-    // In a real app, this would trigger a password reset flow
-    // For now, alert the user and allow them to set a new password
-    window.alert('PIN verified! The reset was successful. You can now set a new password.');
-    // Reset the PIN field and stay in reset mode to allow new password entry
     setResetPin('');
+    setResetMsg(`PIN verified! The password for “${uname}” is now ${RESET_PASSWORD}. Sign in with it, then change it in Staff Tracking.`);
   };
 
   return (
@@ -1043,16 +1059,17 @@ function LoginScreen({onSignIn,shop=SHOP,onRestart}){
                   <div className="field"><label>Reset PIN</label><input type="password" id="reset-pin" value={resetPin} onChange={e=>setResetPin(e.target.value)} placeholder="Enter reset PIN" required style={{width:'60%'}}/></div>
                 </div>
                 <div style={{marginTop:'8px'}}>
-                  <button className="btn small" onClick={()=>verifyResetPin()}>Verify PIN</button>
+                  <button type="button" className="btn small" onClick={()=>verifyResetPin()}>Verify PIN</button>
                 </div>
               </div>
             </div>
           )}
 
           {!showReset && (
-            <button className="btn small" style={{marginRight:'8px'}} onClick={()=>setShowReset(true)}>Forgot password?</button>
+            <button type="button" className="btn small" style={{marginRight:'8px'}} onClick={()=>{setShowReset(true);setResetMsg('')}}>Forgot password?</button>
           )}
 
+          {resetMsg && <div role="status" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#ecfdf5',border:'1px solid #a7f3d0',color:'#065f46',fontSize:'12px',display:'flex',gap:'8px'}}><CheckCircle2 size={14} style={{flex:'none'}}/><span>{resetMsg}</span></div>}
           {err && <div role="alert" style={{marginTop:'12px',padding:'10px',borderRadius:'8px',background:'#fef2f2',border:'1px solid #fecaca',color:'#991b1b',fontSize:'12px',display:'flex',gap:'8px'}}><Lock size={14} style={{flex:'none'}}/><span>{err}</span></div>}
 
           <button className="btn primary" style={{width:'100%',marginTop:'16px',justifyContent:'space-between'}} disabled={busy}>
